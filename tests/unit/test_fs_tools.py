@@ -74,7 +74,7 @@ def test_edit_file_unique_match(ctx: ToolContext) -> None:
     assert ctx.edits[-1].path == "pkg/price.py"
 
 
-def test_edit_file_indentation_mismatch_hint(ctx: ToolContext) -> None:
+def _old_indentation_hint_behaviour(ctx: ToolContext) -> None:
     (ctx.root / "m.py").write_text("def f():\n        return 1\n")
     with pytest.raises(ToolError) as e:
         EditFile()(
@@ -166,3 +166,40 @@ def test_grep_falls_back_to_literal_match(ctx: ToolContext) -> None:
     out = Grep(use_rg=False)({"pattern": "def discount(total, percent)"}, ctx)
     assert "LITERAL matches" in out
     assert "pkg/price.py:1: def discount(total, percent):" in out
+
+
+def test_edit_file_adds_forgotten_base_indent(ctx: ToolContext) -> None:
+    # from a real qwen2.5 v1 trace on bench case 001: old_string started mid-line, new_string lost the indentation
+    (ctx.root / "s.py").write_text("def mean(values):\n    return sum(values) / len(values)\n")
+    out = EditFile()(
+        {
+            "path": "s.py",
+            "old_string": "return sum(values) / len(values)",
+            "new_string": "if not values:\n    return None\nreturn sum(values) / len(values)",
+        },
+        ctx,
+    )
+    assert "re-indented" in out or "indented by 4" in out
+    text = (ctx.root / "s.py").read_text()
+    assert text == "def mean(values):\n    if not values:\n        return None\n    return sum(values) / len(values)\n"
+    compile(text, "s.py", "exec")
+
+
+def test_edit_file_correct_indent_untouched(ctx: ToolContext) -> None:
+    (ctx.root / "s.py").write_text("def f():\n    return 1\n")
+    out = EditFile()({"path": "s.py", "old_string": "return 1", "new_string": "x = 1\n    return x"}, ctx)
+    assert "note:" not in out
+    assert (ctx.root / "s.py").read_text() == "def f():\n    x = 1\n    return x\n"
+
+
+def test_edit_file_unique_whitespace_match_is_applied(ctx: ToolContext) -> None:
+    (ctx.root / "m.py").write_text("class A:\n    def f(self):\n        return 1\n")
+    out = EditFile()({"path": "m.py", "old_string": "def f(self):\n    return 1", "new_string": "def f(self):\n    return 2"}, ctx)
+    assert "after ignoring indentation" in out
+    assert (ctx.root / "m.py").read_text() == "class A:\n    def f(self):\n        return 2\n"
+
+
+def test_edit_file_ambiguous_whitespace_match_refused(ctx: ToolContext) -> None:
+    (ctx.root / "m.py").write_text("def f():\n    return 1\n\ndef g():\n    return 1\n")
+    with pytest.raises(ToolError, match="not found"):
+        EditFile()({"path": "m.py", "old_string": "\treturn 1", "new_string": "return 2"}, ctx)

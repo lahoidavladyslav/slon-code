@@ -201,15 +201,21 @@ class EditFile(Tool):
     name = "edit_file"
     description = (
         "Replace ONE exact occurrence of old_string with new_string in an existing file. "
-        "old_string must match the file byte-for-byte (copy it from read_file output without the "
-        "line-number prefix) and must be unique; if it occurs 0 or 2+ times nothing is changed and "
-        "you get an error. Use write_file only for new files."
+        "old_string should match the file exactly (copy it from read_file output without the "
+        "line-number prefix, including indentation) and must be unique; if it occurs 2+ times nothing is changed. "
+        "If it only matches when indentation is ignored and that match is unique, the edit is applied with "
+        "new_string re-indented, and the result says so. Use write_file only for new files."
     )
     Args = EditFileArgs
     mutates = True
 
     def preview(self, args: EditFileArgs, ctx: ToolContext) -> tuple[str, str]:
         """Return (before, after) without writing — used for approval diffs."""
+        before, after, _ = self.plan(args, ctx)
+        return before, after
+
+    def plan(self, args: EditFileArgs, ctx: ToolContext) -> tuple[str, str, str]:
+        """Return (before, after, note). The note tells the model about any re-indentation applied."""
         path = ctx.jail.resolve(args.path, for_write=True)
         if not path.is_file():
             raise ToolError(f"{args.path} does not exist; use write_file to create new files")
@@ -221,32 +227,105 @@ class EditFile(Tool):
             raise ToolError("old_string and new_string are identical; nothing to do")
         content, _ = read_text(path)
         old, new = args.old_string, args.new_string
-        if "\r\n" in content and "\r\n" not in old:
-            old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
-        count = content.count(old)
-        if count == 0:
-            raise ToolError(f"old_string not found in {args.path}; nothing changed." + _whitespace_hint(content, old))
+        crlf = "\r\n" in content and "\r\n" not in old
+        content_lf = content.replace("\r\n", "\n") if crlf else content
+        count = content_lf.count(old)
         if count > 1:
-            lines, pos = [], content.find(old)
+            lines, pos = [], content_lf.find(old)
             while pos != -1:
-                lines.append(str(_line_of(content, pos)))
-                pos = content.find(old, pos + 1)
+                lines.append(str(_line_of(content_lf, pos)))
+                pos = content_lf.find(old, pos + 1)
             raise ToolError(
                 f"old_string occurs {count} times in {args.path} (lines {', '.join(lines)}); nothing changed. "
                 "Add surrounding lines to old_string so it matches exactly once."
             )
-        return content, content.replace(old, new, 1)
+        note = ""
+        if count == 1:
+            pos = content_lf.find(old)
+            line_start = content_lf.rfind("\n", 0, pos) + 1
+            prefix = content_lf[line_start:pos]
+            new, note = _reindent_tail(new, prefix)
+            after = content_lf[:pos] + new + content_lf[pos + len(old) :]
+        else:
+            block = _unique_whitespace_match(content_lf, old)
+            if block is None:
+                raise ToolError(
+                    f"old_string not found in {args.path}; nothing changed." + _whitespace_hint(content_lf, old)
+                )
+            start, end, delta = block
+            new = _shift_indent(new, delta)
+            after = content_lf[:start] + new + content_lf[end:]
+            note = (
+                f"note: old_string matched line {_line_of(content_lf, start)} only after ignoring indentation; "
+                "new_string was re-indented to match the file. Check the diff."
+            )
+        if crlf:
+            after = after.replace("\n", "\r\n")
+        return content, after, note
 
     def run(self, args: EditFileArgs, ctx: ToolContext) -> str:
-        before, after = self.preview(args, ctx)
+        before, after, note = self.plan(args, ctx)
         path = ctx.jail.resolve(args.path, for_write=True)
         path.write_bytes(after.encode("utf-8"))
         rel = ctx.jail.rel(path)
         ctx.read_files[rel] = path.stat().st_mtime_ns
-        start = _line_of(before, before.find(args.old_string)) if args.old_string in before else 0
+        first_changed = next(
+            (i for i, (a, b) in enumerate(zip(before.splitlines(), after.splitlines(), strict=False), 1) if a != b),
+            len(before.splitlines()) + 1,
+        )
         first_new = args.new_string.strip().splitlines()[0][:80] if args.new_string.strip() else "(deleted)"
-        ctx.edits.append(EditRecord(rel, "edit", f"line {start}: -> {first_new}"))
-        return f"Edited {rel}.\n" + truncate_output(make_diff(rel, before, after), max_lines=60)
+        ctx.edits.append(EditRecord(rel, "edit", f"line {first_changed}: -> {first_new}"))
+        head = f"Edited {rel}." + (f"\n{note}" if note else "")
+        return head + "\n" + truncate_output(make_diff(rel, before, after), max_lines=60)
+
+
+def _indent_of(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def _reindent_tail(new: str, prefix: str) -> tuple[str, str]:
+    """old_string matched after leading whitespace (mid-line). The first line of new_string inherits that
+    whitespace automatically; if the following lines are indented LESS than it, the model forgot the base
+    indentation (typical for small models) — add it."""
+    lines = new.split("\n")
+    if not prefix or prefix.strip() or len(lines) < 2:
+        return new, ""
+    tail = [ln for ln in lines[1:] if ln.strip()]
+    if not tail or min(_indent_of(ln) for ln in tail) >= len(prefix):
+        return new, ""
+    fixed = [lines[0]] + [(prefix + ln) if ln.strip() else ln for ln in lines[1:]]
+    return "\n".join(fixed), (
+        f"note: new_string lines were indented by {len(prefix)} more spaces to match the code around line "
+        "(old_string started after the indentation). Check the diff."
+    )
+
+
+def _unique_whitespace_match(content: str, old: str) -> tuple[int, int, int] | None:
+    """Find old_string's lines in content comparing stripped lines. Return (start, end, indent delta) if unique."""
+    want = [ln.strip() for ln in old.strip("\n").split("\n")]
+    if not want or not any(want):
+        return None
+    lines = content.split("\n")
+    offsets = [0]
+    for ln in lines:
+        offsets.append(offsets[-1] + len(ln) + 1)
+    hits = [i for i in range(len(lines) - len(want) + 1) if [ln.strip() for ln in lines[i : i + len(want)]] == want]
+    if len(hits) != 1:
+        return None
+    i = hits[0]
+    first_old = next(ln for ln in old.strip("\n").split("\n"))
+    delta = _indent_of(lines[i]) - _indent_of(first_old)
+    end = offsets[i + len(want)] - 1  # end of the last matched line (before its newline)
+    return offsets[i], end, delta
+
+
+def _shift_indent(text: str, delta: int) -> str:
+    lines = text.strip("\n").split("\n")
+    if delta > 0:
+        return "\n".join((" " * delta + ln) if ln.strip() else ln for ln in lines)
+    if delta < 0:
+        return "\n".join(ln[min(-delta, _indent_of(ln)) :] for ln in lines)
+    return "\n".join(lines)
 
 
 class WriteFileArgs(BaseModel):
