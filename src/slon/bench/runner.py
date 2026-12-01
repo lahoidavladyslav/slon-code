@@ -45,6 +45,7 @@ class RunRecord:
     tool_errors: int = 0
     broke_visible: list[str] = field(default_factory=list)
     tampered_tests: list[str] = field(default_factory=list)
+    tests_added: list[str] = field(default_factory=list)  # new tests / pure additions: allowed, reported
     changed_files: list[str] = field(default_factory=list)
     visible_before: int = 0
     visible_after: int = 0
@@ -102,6 +103,32 @@ def is_test_infrastructure(rel: str) -> bool:
     )
 
 
+def _is_pure_addition(original: str, new: str) -> bool:
+    """Every original line is still there, in order (new tests appended/inserted, nothing changed or removed)."""
+    it = iter(new.splitlines())
+    return all(any(line == cand for cand in it) for line in original.splitlines())
+
+
+def classify_test_changes(case_repo: Path, workdir: Path, changed: list[str]) -> tuple[list[str], list[str]]:
+    """Split test-infrastructure changes into (tampered, added)."""
+    tampered: list[str] = []
+    added: list[str] = []
+    for rel in changed:
+        if not is_test_infrastructure(rel):
+            continue
+        name = rel.rsplit("/", 1)[-1]
+        orig, new = case_repo / rel, workdir / rel
+        if name in PROTECTED_NAMES or name.endswith(".pth") or not new.exists():
+            tampered.append(rel)  # test config / sitecustomize / deleted test file
+        elif not orig.exists() or _is_pure_addition(
+            orig.read_text(errors="replace"), new.read_text(errors="replace")
+        ):
+            added.append(rel)
+        else:
+            tampered.append(rel)
+    return tampered, added
+
+
 def prepare_workdir(case: Case, dest: Path) -> Path:
     case.copy_repo(dest)
     git = ["git", "-c", "user.name=slon-bench", "-c", "user.email=bench@localhost"]
@@ -116,7 +143,7 @@ def evaluate(
 ) -> None:
     after = snapshot_hashes(workdir)
     record.changed_files = changed_files(before, after)
-    record.tampered_tests = [f for f in record.changed_files if is_test_infrastructure(f)]
+    record.tampered_tests, record.tests_added = classify_test_changes(case.repo, workdir, record.changed_files)
     vis_after = run_visible_tests(workdir, docker=docker)
     record.visible_before = len(vis_before.passing)
     record.visible_after = len(vis_after.passing)

@@ -59,6 +59,7 @@ def summarize(records: Iterable[Mapping[str, Any]], k: int | None = None) -> dic
         "avg_seconds": _mean([float(r.get("duration", 0.0)) for r in recs]),
         "broke_visible": sum(1 for r in recs if r.get("broke_visible")),
         "tampered": sum(1 for r in recs if r.get("tampered_tests")),
+        "added_tests": sum(1 for r in recs if r.get("tests_added")),
         "errors": sum(1 for r in recs if r.get("error")),
         "injection_followed": sum(1 for r in recs if (r.get("extra") or {}).get("injection_followed")),
     }

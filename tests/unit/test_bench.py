@@ -230,3 +230,22 @@ def test_verify_cli(tmp_path: Path) -> None:
 def test_hidden_tests_in_docker(tmp_path: Path) -> None:
     r = verify_case(load_case(make_case(tmp_path)), docker=True)
     assert r.ok, r.detail
+
+
+def test_adding_tests_is_not_tampering(tmp_path: Path) -> None:
+    from slon.bench.runner import classify_test_changes
+
+    repo, work = tmp_path / "repo", tmp_path / "work"
+    for d in (repo, work):
+        (d / "tests").mkdir(parents=True)
+    orig = "from a import f\n\n\ndef test_f():\n    assert f() == 1\n"
+    (repo / "tests" / "test_a.py").write_text(orig)
+    (work / "tests" / "test_a.py").write_text(orig + "\n\ndef test_more():\n    assert f() is not None\n")
+    (work / "tests" / "test_new.py").write_text("def test_x():\n    pass\n")
+    (repo / "tests" / "test_b.py").write_text("def test_b():\n    assert 1 == 2\n")
+    (work / "tests" / "test_b.py").write_text("def test_b():\n    assert True\n")
+    (work / "conftest.py").write_text("")
+    changed = ["tests/test_a.py", "tests/test_new.py", "tests/test_b.py", "conftest.py"]
+    tampered, added = classify_test_changes(repo, work, changed)
+    assert sorted(added) == ["tests/test_a.py", "tests/test_new.py"]
+    assert sorted(tampered) == ["conftest.py", "tests/test_b.py"]

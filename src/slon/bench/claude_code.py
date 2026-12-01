@@ -21,7 +21,10 @@ from slon.bench.case import Case
 from slon.bench.hidden import run_visible_tests
 from slon.bench.runner import RunRecord, evaluate, prepare_workdir, snapshot_hashes
 
-ALLOWED_TOOLS = "Read,Edit,Write,Glob,Grep,Bash(python -m pytest:*),Bash(pytest:*),Bash(python:*)"
+ALLOWED_TOOLS = (
+    "Read,Edit,Write,Glob,Grep,Bash(python -m pytest:*),Bash(python3 -m pytest:*),Bash(pytest:*),"
+    "Bash(python:*),Bash(python3:*)"
+)
 
 
 def find_claude() -> str:
