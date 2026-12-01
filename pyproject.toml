@@ -25,6 +25,7 @@ packages = ["src/slon"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+norecursedirs = ["tests/fixtures", ".*"]
 addopts = "-q --disable-socket --allow-unix-socket"
 markers = ["docker: needs a running Docker daemon"]
 
