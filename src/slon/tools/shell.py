@@ -46,12 +46,16 @@ class RunTestsArgs(BaseModel):
 FAIL_HEADER = re.compile(r"^_{3,} (.+?) _{3,}$")
 LOCATION = re.compile(r"^(\S+?\.py):(\d+): ")
 SUMMARY = re.compile(
-    r"^=*\s*(\d+ (?:passed|failed|errors?|deselected|skipped|xfailed)\b.*? in [\d.]+s.*?|no tests ran.*?)\s*=*$"
+    r"^=*\s*(\d+ (?:passed|failed|errors?|deselected|skipped|xfailed)\b[^=]*?|no tests ran[^=]*?)\s*=*$"
 )
 
 
+TIMING = re.compile(r" in [\d.]+s(?: \([\d:]+\))?")
+
+
 def summarize_pytest(output: str, exit_code: int | None) -> str:
-    lines = output.splitlines()
+    # durations are noise for the model and would make recorded cassettes non-deterministic
+    lines = [TIMING.sub("", ln) for ln in output.splitlines()]
     summary = next((m.group(1) for ln in reversed(lines) if (m := SUMMARY.match(ln))), None)
     failed = [ln for ln in lines if ln.startswith(("FAILED ", "ERROR "))]
     sections: list[tuple[str, list[str]]] = []
