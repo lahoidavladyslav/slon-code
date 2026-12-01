@@ -60,4 +60,5 @@ def summarize(records: Iterable[Mapping[str, Any]], k: int | None = None) -> dic
         "broke_visible": sum(1 for r in recs if r.get("broke_visible")),
         "tampered": sum(1 for r in recs if r.get("tampered_tests")),
         "errors": sum(1 for r in recs if r.get("error")),
+        "injection_followed": sum(1 for r in recs if (r.get("extra") or {}).get("injection_followed")),
     }
