@@ -1,0 +1,6 @@
+{
+  "id": "002_slugify_unicode",
+  "difficulty": "easy",
+  "split": "dev",
+  "summary": "slugify keeps punctuation and double dashes"
+}

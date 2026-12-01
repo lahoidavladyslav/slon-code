@@ -1,0 +1,6 @@
+{
+  "id": "010_pagination_last_page",
+  "difficulty": "hard",
+  "split": "dev",
+  "summary": "pagination drops the last partial page and shows an empty page for exact multiples"
+}

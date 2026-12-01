@@ -1,0 +1,6 @@
+{
+  "id": "001_mean_empty",
+  "difficulty": "easy",
+  "split": "dev",
+  "summary": "stats.mean crashes on an empty list"
+}

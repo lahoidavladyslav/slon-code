@@ -1,0 +1,6 @@
+{
+  "id": "011_mutable_default_tags",
+  "difficulty": "hard",
+  "split": "dev",
+  "summary": "tags leak between articles via a mutable default argument"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "008_csv_column_order",
+  "difficulty": "medium",
+  "split": "dev",
+  "summary": "CSV export header and rows use different column orders"
+}

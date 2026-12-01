@@ -1,0 +1,6 @@
+{
+  "id": "012_timezone_daily_buckets",
+  "difficulty": "hard",
+  "split": "dev",
+  "summary": "daily stats bucket events by UTC date instead of the account's timezone"
+}

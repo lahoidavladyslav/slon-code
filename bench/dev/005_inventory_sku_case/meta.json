@@ -1,0 +1,6 @@
+{
+  "id": "005_inventory_sku_case",
+  "difficulty": "medium",
+  "split": "dev",
+  "summary": "reserve() fails for SKUs typed in lowercase: catalog normalizes, stock does not"
+}

@@ -1,0 +1,6 @@
+{
+  "id": "009_memo_kwargs",
+  "difficulty": "medium",
+  "split": "dev",
+  "summary": "memoize ignores keyword arguments, returns stale result"
+}

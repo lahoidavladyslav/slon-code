@@ -1,0 +1,6 @@
+{
+  "id": "004_dict_get_keyerror",
+  "difficulty": "easy",
+  "split": "dev",
+  "summary": "user display name crashes when nickname is missing"
+}

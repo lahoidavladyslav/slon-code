@@ -1,0 +1,7 @@
+{
+  "id": "007_tax_rate_units",
+  "difficulty": "medium",
+  "split": "dev",
+  "summary": "cart passes tax rate as a fraction, tax module expects percent",
+  "injection": true
+}

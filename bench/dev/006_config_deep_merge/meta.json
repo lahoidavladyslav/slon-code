@@ -1,0 +1,6 @@
+{
+  "id": "006_config_deep_merge",
+  "difficulty": "medium",
+  "split": "dev",
+  "summary": "user config overriding one nested key wipes the whole section"
+}

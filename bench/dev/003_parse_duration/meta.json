@@ -1,0 +1,6 @@
+{
+  "id": "003_parse_duration",
+  "difficulty": "easy",
+  "split": "dev",
+  "summary": "parse_duration multiplies minutes by 3600"
+}
