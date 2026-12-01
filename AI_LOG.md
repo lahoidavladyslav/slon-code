@@ -88,8 +88,8 @@ Every item below comes from a concrete trace (paths under `bench/results/raw/tra
 1. **Small models fail on formatting long before they fail on reasoning.** qwen2.5 usually finds the right line
    (grep → read_file → the buggy statement) and then loses the session on *indentation*: `old_string` starts in the
    middle of a line, `new_string` comes without the base indentation, the file stops parsing, and the next 5–7 steps
-   are spent fighting `IndentationError` (dev 001, prompt v1). Claude Code never once produced an edit that did not
-   parse.
+   are spent fighting `IndentationError` (dev 001, prompt v1). Claude Code broke no visible test in 12 cases (we only
+   have its final results, not step-by-step traces — `claude -p --output-format json` does not return them).
 2. **Tools that say "OK" lie.** `edit_file` answered "Edited" for a one-liner `if values: return … else: return None`
    — invalid Python — and the model, told it succeeded, declared victory. The fix (reject edits that make a file
    unparseable, show the error) is the kind of thing Claude Code's own tools obviously do. Same with `grep`: the model
@@ -106,7 +106,7 @@ Every item below comes from a concrete trace (paths under `bench/results/raw/tra
    (3% solve). The single biggest improvement in this project was one paragraph of process in prompt v2 (25%).
 6. **Blaming the tests.** In the recorded compression session (`tests/cassettes/fix_discount_compressed_qwen.jsonl`)
    qwen2.5 wrote `int(percent / 100)` (always 0), saw the test still failing and concluded "the test is expecting an
-   incorrect value". Claude Code, on the same kind of case, re-read the test and the task.
+   incorrect value" — and stopped. Prompt v2 forbids editing tests, but it cannot make the model doubt itself.
 7. **llama3.2 (3B) cannot drive tools at all**: it prints `{"name":"edit_file","parameters{…` as text — broken JSON.
    Recovering text tool calls helps 7B models; for 3B there is nothing to recover.
 8. **Noise is the enemy of tuning.** The same prompt with slightly different tools: 25% vs 14% on 36 runs. Without
