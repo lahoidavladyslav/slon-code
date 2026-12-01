@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -29,15 +30,36 @@ ENV_ASSIGNMENT = re.compile(
     r"[A-Z0-9_]*\s*=\s*)(?P<val>[^\s\"']{4,})",
     re.M,
 )
+# scheme://user:password@host
+URL_CREDENTIALS = re.compile(r"(?P<pre>\b[a-z][a-z0-9+.-]*://[^:/@\s]+:)(?P<val>[^@/\s]+)(?P<post>@)", re.I)
+# password: value  (YAML / ini, unquoted)
+YAML_ASSIGNMENT = re.compile(
+    r"(?P<key>^\s*[\w.-]*(?:secret|token|passw(?:or)?d|api[_-]?key|private[_-]?key|access[_-]?key|credential)"
+    r"[\w.-]*\s*:\s+)(?P<val>[^\s\"'#][^\s#]{3,})\s*$",
+    re.I | re.M,
+)
 ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
 ENV_FILE_NAMES = (".env", ".env.local", ".env.development", ".env.production", ".envrc")
 
 
+def _env_files(root: Path, max_files: int = 50) -> list[Path]:
+    from slon.tools.ignore import ALWAYS_IGNORED_DIRS
+
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [d for d in dirnames if d not in ALWAYS_IGNORED_DIRS]
+        for n in filenames:
+            if n.startswith(".env") or n in ENV_FILE_NAMES:
+                found.append(Path(dirpath) / n)
+                if len(found) >= max_files:
+                    return found
+    return found
+
+
 def load_env_secrets(root: Path) -> set[str]:
-    """Collect values from .env-like files in the project root (only values of length >= 4)."""
+    """Collect values from .env* files anywhere in the project (only values of length >= 4)."""
     values: set[str] = set()
-    for name in ENV_FILE_NAMES:
-        f = root / name
+    for f in _env_files(root):
         if not f.is_file() or f.is_symlink():
             continue
         for line in f.read_text(errors="replace").splitlines():
@@ -63,5 +85,7 @@ class SecretMasker:
             text = text.replace(v, MASK)
         for pat in TOKEN_PATTERNS:
             text = pat.sub(MASK, text)
+        text = URL_CREDENTIALS.sub(lambda m: f"{m.group('pre')}{MASK}{m.group('post')}", text)
+        text = YAML_ASSIGNMENT.sub(lambda m: f"{m.group('key')}{MASK}", text)
         text = QUOTED_ASSIGNMENT.sub(lambda m: f"{m.group('key')}{m.group('q')}{MASK}{m.group('q')}", text)
         return ENV_ASSIGNMENT.sub(lambda m: f"{m.group('key')}{MASK}", text)

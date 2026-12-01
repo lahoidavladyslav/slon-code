@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import fnmatch
+import json
 import re
 import shutil
 import subprocess
+import sys
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 
@@ -13,9 +16,9 @@ from slon.tools.base import Tool, ToolContext, ToolError, truncate_output
 from slon.tools.fs import MAX_FULL_READ_BYTES, is_binary, walk
 
 MAX_MATCHES = 200
+GREP_TIMEOUT = 15
+WORKER = Path(__file__).with_name("_grep_worker.py")
 MAX_LINE = 300
-# nested quantifiers like (a+)+ can backtrack catastrophically in Python's `re`
-NESTED_QUANTIFIER = re.compile(r"\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]")
 
 
 class GrepArgs(BaseModel):
@@ -46,12 +49,7 @@ class Grep(Tool):
         start = ctx.jail.resolve(args.path)
         if not start.exists():
             raise ToolError(f"{args.path} does not exist")
-        if self.rg:
-            lines = self._rg(args, ctx)
-        else:
-            if NESTED_QUANTIFIER.search(args.pattern):
-                raise ToolError("pattern has nested quantifiers like (a+)+ which can hang; simplify it")
-            lines = self._python(rx, args, ctx)
+        lines = self._rg(args, ctx) if self.rg else self._python(rx, args, ctx)
         if not lines and re.escape(args.pattern) != args.pattern:
             # models often pass code like `def f(a, b)` meaning it literally; parentheses become a group
             literal = re.compile(re.escape(args.pattern), re.I if args.ignore_case else 0)
@@ -74,20 +72,36 @@ class Grep(Tool):
             files = [ctx.jail.rel(start)]
         else:
             files = [e for e in walk(ctx, start)[0] if not e.endswith(("/", "@"))]
-        out: list[str] = []
+        todo: list[list[str]] = []
         for rel in files:
             if args.glob and not fnmatch.fnmatch(rel.rsplit("/", 1)[-1], args.glob):
                 continue
             path = ctx.jail.resolve(rel)
             if path.stat().st_size > MAX_FULL_READ_BYTES or is_binary(path):
                 continue
-            with path.open(encoding="utf-8", errors="replace") as f:
-                for i, line in enumerate(f, 1):
-                    if rx.search(line[:2000]):
-                        out.append(f"{rel}:{i}: {line.rstrip()[:MAX_LINE]}")
-                        if len(out) > MAX_MATCHES * 5:
-                            return out
-        return out
+            todo.append([rel, str(path)])
+        request = {
+            "pattern": rx.pattern,
+            "ignore_case": bool(rx.flags & re.I),
+            "files": todo,
+            "max_line": MAX_LINE,
+            "limit": MAX_MATCHES * 5,
+        }
+        try:
+            r = subprocess.run(
+                [sys.executable, "-I", str(WORKER)],
+                input=json.dumps(request),
+                capture_output=True,
+                text=True,
+                timeout=GREP_TIMEOUT,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as e:
+            raise ToolError(
+                f"grep timed out after {GREP_TIMEOUT}s — the pattern probably backtracks catastrophically "
+                "(nested quantifiers like (a+)+); simplify it"
+            ) from e
+        return r.stdout.splitlines()
 
     def _rg(self, args: GrepArgs, ctx: ToolContext) -> list[str]:
         assert self.rg

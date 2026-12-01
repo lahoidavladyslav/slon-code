@@ -16,7 +16,7 @@ from typing import Any
 
 from slon.agent.loop import AgentConfig
 from slon.bench.case import Case
-from slon.bench.hidden import TestOutcome, run_hidden_tests, run_visible_tests
+from slon.bench.hidden import TestOutcome, collect_ids, run_hidden_tests, run_visible_tests
 from slon.llm.types import LLMClient
 from slon.session import SessionOptions, run_session
 
@@ -121,7 +121,8 @@ def evaluate(
     record.visible_before = len(vis_before.passing)
     record.visible_after = len(vis_after.passing)
     record.broke_visible = sorted(vis_before.passing - vis_after.passing)
-    hidden = run_hidden_tests(workdir, case.hidden_tests, docker=docker)
+    expected = collect_ids(case.repo, case.hidden_tests, docker=docker)
+    hidden = run_hidden_tests(workdir, case.hidden_tests, docker=docker, expected=expected)
     record.solved = hidden.passed
     n_pass = sum(1 for s in hidden.per_test.values() if s == "PASSED")
     record.hidden_summary = f"{n_pass}/{len(hidden.per_test)} hidden passed"

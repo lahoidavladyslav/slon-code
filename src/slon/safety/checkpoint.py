@@ -147,7 +147,9 @@ def undo(root: Path, session: str | None = None) -> CheckpointInfo:
             _git(root, "checkout-index", "-a", "-f", env=env)
         _git(root, "read-tree", info.index_tree)
     else:
-        snap = root / info.snapshot
+        snap = (root / info.snapshot).resolve()
+        if not snap.is_relative_to((root / STATE_DIR / "checkpoints").resolve()):
+            raise RuntimeError(f"refusing to restore from {info.snapshot}: not under {STATE_DIR}/checkpoints")
         ignore = _copy_ignore(root)
         for p in sorted(root.iterdir()):
             if p.name in ignore(str(root), [p.name]) or p.name == STATE_DIR:

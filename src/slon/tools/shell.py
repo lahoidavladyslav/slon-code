@@ -117,6 +117,8 @@ class RunTests(Tool):
             "no:cacheprovider",
             "--color=no",
         ]
+        if args.target.startswith("-") or args.keyword.startswith("-"):
+            raise ToolError("target and keyword must not start with '-' (pytest options are not accepted here)")
         if args.target:
             ctx.jail.resolve(args.target.split("::", 1)[0])
             argv.append(args.target)

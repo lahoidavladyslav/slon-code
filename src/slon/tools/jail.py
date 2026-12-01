@@ -37,7 +37,8 @@ class Jail:
             raise JailError(f"{raw!r} resolves outside the project root; only paths inside the project are allowed")
         if for_write:
             rel = resolved.relative_to(self.root)
-            if rel.parts and rel.parts[0] in WRITE_PROTECTED:
+            # casefold: on case-insensitive filesystems (macOS default) `.GIT/config` IS `.git/config`
+            if rel.parts and rel.parts[0].casefold() in WRITE_PROTECTED:
                 raise JailError(f"{raw!r}: writing inside {rel.parts[0]}/ is not allowed")
         return resolved
 

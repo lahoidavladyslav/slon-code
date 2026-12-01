@@ -161,6 +161,9 @@ PYTHON_MODULES = {
     "pyflakes",
 }
 GIT_SUBCOMMANDS = {"status", "diff", "log", "show", "ls-files", "blame", "grep", "rev-parse"}
+GIT_FORBIDDEN = ("-O", "--open-files-in-pager", "--ext-diff", "--textconv", "--output", "--exec")
+GREP_FOLLOW_FLAGS = {"-R", "-S", "--dereference-recursive"}
+FIND_FOLLOW_FLAGS = {"-L", "-H", "-follow"}
 FIND_FORBIDDEN = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprintf", "-fls"}
 
 
@@ -195,25 +198,53 @@ class LocalSandbox:
         if prog in {"python", "python3"}:
             if not args:
                 raise SandboxError("interactive python is not allowed")
-            if args[0] == "-c" or any(a.startswith("-c") for a in args[:1]):
-                raise SandboxError("python -c is not allowed; write a script file or use run_tests")
-            if args[0] == "-m" and (len(args) < 2 or args[1] not in PYTHON_MODULES):
-                raise SandboxError(f"python -m is limited to: {', '.join(sorted(PYTHON_MODULES))}")
+            self._check_python_options(args)
             argv = [sys.executable, *args]
         elif prog == "pytest":
             argv = [sys.executable, "-m", "pytest", *args]
         elif prog == "git":
             if any(a.startswith(("-c", "--exec-path", "-C", "--git-dir", "--work-tree", "--output")) for a in args):
                 raise SandboxError("git global options are not allowed")
+            if any(a.startswith(GIT_FORBIDDEN) for a in args):
+                raise SandboxError("this git option can run external programs and is not allowed")
             sub = next((a for a in args if not a.startswith("-")), None)
             if sub not in GIT_SUBCOMMANDS:
                 raise SandboxError(f"git is limited to: {', '.join(sorted(GIT_SUBCOMMANDS))}")
             argv = ["git", "--no-pager", *args]
-        elif prog == "find" and FIND_FORBIDDEN & set(args):
-            raise SandboxError("find actions (-exec, -delete, ...) are not allowed")
+        elif prog == "find" and (FIND_FORBIDDEN | FIND_FOLLOW_FLAGS) & set(args):
+            raise SandboxError("find actions (-exec, -delete, ...) and symlink following (-L, -H) are not allowed")
+        elif prog == "grep" and any(
+            a in GREP_FOLLOW_FLAGS or (a.startswith("-") and not a.startswith("--") and ("R" in a or "S" in a))
+            for a in args
+        ):
+            raise SandboxError("grep must not follow symlinks (-R, -S); use -r or the grep tool")
+        if any(Path(a.split("=", 1)[-1]).name.startswith(".env") for a in args):
+            raise SandboxError("commands may not touch .env files (secrets); use read_file, which masks values")
         for a in args:
             self._check_path_arg(a)
         return argv
+
+    @staticmethod
+    def _check_python_options(args: list[str]) -> None:
+        """Walk interpreter options (they may be combined: -uc, -Bm) up to the script / -m module."""
+        it = iter(args)
+        for a in it:
+            if not a.startswith("-") or a == "-":
+                return  # script path: checked by the jail like any other path
+            if a.startswith("--"):
+                continue
+            flags = a[1:]
+            for i, f in enumerate(flags):
+                if f == "c":
+                    raise SandboxError("python -c is not allowed; write a script file or use run_tests")
+                if f == "m":
+                    module = flags[i + 1 :] or next(it, "")
+                    if module not in PYTHON_MODULES:
+                        raise SandboxError(f"python -m is limited to: {', '.join(sorted(PYTHON_MODULES))}")
+                    return
+                if f in "WX":  # options that take a value
+                    next(it, None)
+                    break
 
     def _check_path_arg(self, arg: str) -> None:
         value = arg.split("=", 1)[1] if arg.startswith("-") and "=" in arg else arg

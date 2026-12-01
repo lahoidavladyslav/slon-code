@@ -140,9 +140,12 @@ def test_grep_bad_regex(ctx: ToolContext) -> None:
         Grep(use_rg=False)({"pattern": "discount("}, ctx)
 
 
-def test_grep_catastrophic_pattern_refused(ctx: ToolContext) -> None:
-    with pytest.raises(ToolError, match="nested quantifiers"):
-        Grep(use_rg=False)({"pattern": "(a+)+$"}, ctx)
+def test_grep_catastrophic_pattern_times_out(ctx: ToolContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    # security review: ((a+))+$ on a 28-char line took 23 s in-process; now the match runs in a killable child
+    monkeypatch.setattr("slon.tools.search.GREP_TIMEOUT", 1)
+    (ctx.root / "evil.txt").write_text("a" * 40 + "!\n")
+    with pytest.raises(ToolError, match="timed out"):
+        Grep(use_rg=False)({"pattern": "((a+))+$"}, ctx)
 
 
 def test_grep_output_limited(ctx: ToolContext) -> None:
