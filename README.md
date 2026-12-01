@@ -58,7 +58,49 @@ slon bench report bench/results/*.json --markdown
 Each run: fresh copy of `repo/` → agent in `--mode auto` in Docker → visible tests before/after → hidden tests from a
 separate directory with `python -I` and their own `conftest.py` (see ARCHITECTURE.md, reward hacking).
 
-<!-- RESULTS -->
+## Results
+
+All runs: `--mode auto`, Docker sandbox, `--max-steps 20 --max-seconds 240`, fresh copy per run, local Ollama on an
+Apple-silicon Mac (qwen2.5 = 7B Q4, llama3.2 = 3B). Claude Code: `claude -p "<task.md>"` (Sonnet), same copies, same
+hidden tests, same wall-clock limit, its own tools. Raw JSON: [`bench/results/`](bench/results/); example traces:
+[solved](docs/example-trace-008-solved.html) · [failed](docs/example-trace-005-failed.html).
+
+### dev split (12 cases: 4 easy / 5 medium / 3 hard)
+
+| run | solve rate (pass@1) | pass@3 | easy | medium | hard | avg steps | avg tokens | avg time | broke visible | tampered |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Claude Code (Sonnet) ×1 | **92%** | – | 100% | 80% | 100% | 10.2 | 313.6k | 23s | 0 | 2¹ |
+| slon · qwen2.5 · prompt v2 ×3 | **25%** | 42% | 42% | 20% | 11% | 6.0 | 11.8k | 46s | 10 | 0 |
+| slon · qwen2.5 · prompt v2 + tool fixes² ×3 | 14% | 25% | 8% | 27% | 0% | 6.6 | 13.2k | 55s | 10 | 1 |
+| slon · qwen2.5 · prompt v1 ×3 | 3% | 8% | 8% | 0% | 0% | 5.1 | 10.2k | 97s | 14 | 1 |
+| slon · llama3.2 · prompt v2 + tool fixes² ×3 | 0% | 0% | 0% | 0% | 0% | 11.1 | 18.3k | 72s | 2 | 0 |
+| slon · llama3.2 · prompt v2 ×3 | 0% | 0% | 0% | 0% | 0% | 2.3 | 2.8k | 40s | 0 | 0 |
+
+¹ Claude Code rewrote existing lines of visible test files in 006 and 012 (it also *added* tests in 9 cases — counted
+separately, not as tampering); hidden tests passed independently. Its one failure (007) changed the documented
+contract of `tax_amount` instead of the caller — a defensible fix that the case's hidden test pins down without the
+task saying so: a flaw of the case, kept as is (hidden tests are immutable once results exist).
+² commit `f5e5d6a`: `edit_file`/`write_file` reject edits that make a `.py` file unparseable; the loop nudges (max 2)
+on tool calls printed as broken JSON and on fixes described in prose but never applied.
+
+How to read it:
+* **Prompt v1 → v2 is the biggest lever (3% → 25%)** — same model, same tools. v1 lets the model declare victory
+  without running tests; v2 makes it reproduce, fix, verify.
+* **pass@3 ≫ pass@1** (42% vs 25%): qwen2.5 *can* solve 5/12 cases but does so on a coin flip. Sampling + a verifier
+  (hidden-test-free: the visible tests or a model judge) would buy a lot.
+* **The tool fixes did not measurably change qwen2.5** (25% vs 14% is 9 vs 5 solved runs out of 36; the standard error
+  of that difference is ≈ 10 pp). 12 cases × 3 runs cannot resolve ±10 pp effects. The final config keeps the fixes —
+  rejecting syntactically broken edits is a safety property, reverting it because of noise would be tuning on dev.
+* **llama3.2 (3B) is not an agent**: it prints tool calls as text with broken JSON. The nudge keeps it going (2.3 →
+  11 steps) but does not make it solve anything.
+* **"broke visible" 10/36** for qwen2.5: semantically wrong edits (`return sum(...)` → `return None`) that the model
+  never verified; Claude Code broke none.
+
+### test split (8 held-out cases) — final, run once
+
+<!-- TEST_RESULTS: filled in after the single final run -->
+_Not run yet._
+
 
 ## Tests
 

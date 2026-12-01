@@ -210,7 +210,10 @@ def report_markdown(rows: list[tuple[str, dict[str, Any]]]) -> str:
 
 def _row_name(data: dict[str, Any], path: Path) -> str:
     if "split" in data and "model" in data:
-        return f"{data['split']} · {data['model']} · {data.get('prompt', '')} · ×{data.get('runs', '?')}"
+        # the file name may carry a variant tag (e.g. "v2+tools-f5e5d6a") that the stored config does not
+        parts = path.stem.split("__")
+        variant = parts[2] if len(parts) >= 4 else data.get("prompt", "")
+        return f"{data['split']} · {data['model']} · {variant} · ×{data.get('runs', '?')}"
     return path.stem
 
 

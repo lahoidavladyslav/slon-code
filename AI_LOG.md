@@ -83,7 +83,41 @@ both were "correct" and both made the small model fail, see below.
 
 ## What the traces of slon taught me (vs. real Claude Code)
 
-<!-- TRACE_FINDINGS -->
+Every item below comes from a concrete trace (paths under `bench/results/raw/traces/`, rendered examples in `docs/`).
+
+1. **Small models fail on formatting long before they fail on reasoning.** qwen2.5 usually finds the right line
+   (grep → read_file → the buggy statement) and then loses the session on *indentation*: `old_string` starts in the
+   middle of a line, `new_string` comes without the base indentation, the file stops parsing, and the next 5–7 steps
+   are spent fighting `IndentationError` (dev 001, prompt v1). Claude Code never once produced an edit that did not
+   parse.
+2. **Tools that say "OK" lie.** `edit_file` answered "Edited" for a one-liner `if values: return … else: return None`
+   — invalid Python — and the model, told it succeeded, declared victory. The fix (reject edits that make a file
+   unparseable, show the error) is the kind of thing Claude Code's own tools obviously do. Same with `grep`: the model
+   searched for `def discount(total, percent)`, the parentheses became a regex group, 0 matches, and the model
+   concluded the function did not exist. Literal fallback fixed that class of error.
+3. **My own "helpful" tool heuristics can hurt.** Indentation-insensitive matching rescued some edits and broke others:
+   in dev 005 it shifted a `new_string` with mixed indentation into an `IndentationError`. A tool must be predictable
+   before it is clever; the syntax check now catches the bad case, but the lesson stands.
+4. **"Announce and stop".** A frequent qwen2.5 ending: "I will now re-run the tests." — with no tool call. For the loop
+   a reply without tool calls is the final answer. Claude Code ends with *evidence* (test output it just saw); slon's
+   model ends with *intent*. Not fixed yet: the next step is a "verify before done" rule in the loop (if files were
+   edited and the last test run is older than the last edit, ask for a test run).
+5. **Victory without verification.** Prompt v1 never asks to run tests, and the model almost never does on its own
+   (3% solve). The single biggest improvement in this project was one paragraph of process in prompt v2 (25%).
+6. **Blaming the tests.** In the recorded compression session (`tests/cassettes/fix_discount_compressed_qwen.jsonl`)
+   qwen2.5 wrote `int(percent / 100)` (always 0), saw the test still failing and concluded "the test is expecting an
+   incorrect value". Claude Code, on the same kind of case, re-read the test and the task.
+7. **llama3.2 (3B) cannot drive tools at all**: it prints `{"name":"edit_file","parameters{…` as text — broken JSON.
+   Recovering text tool calls helps 7B models; for 3B there is nothing to recover.
+8. **Noise is the enemy of tuning.** The same prompt with slightly different tools: 25% vs 14% on 36 runs. Without
+   pass@k and without knowing the standard error I would have "learned" that the tool fixes made things worse.
+
+What changed in how I use Claude Code after reading slon's traces:
+* I give Claude Code the **verification command** up front (in `CLAUDE.md`: exact pytest/ruff/mypy lines) — the thing
+  that separated v1 from v2 for slon.
+* I ask it for **evidence, not intent**: "show me the failing test before and the passing run after".
+* I treat its tool results as possibly lying in the same way: the security reviewer's insistence on reproductions,
+  and the auto-mode classifier stopping a hook bypass, were worth more than any amount of "looks good".
 
 ## Benchmark honesty notes
 
