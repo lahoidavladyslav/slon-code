@@ -17,9 +17,7 @@ def project(tmp_path: Path) -> Path:
     root.mkdir()
     (root / "pkg").mkdir()
     (root / "pkg" / "__init__.py").write_text("")
-    (root / "pkg" / "price.py").write_text(
-        "def discount(total, percent):\n    return total - total * percent / 100\n"
-    )
+    (root / "pkg" / "price.py").write_text("def discount(total, percent):\n    return total - total * percent / 100\n")
     (root / "tests").mkdir()
     (root / "tests" / "test_price.py").write_text(
         "from pkg.price import discount\n\n\ndef test_discount():\n    assert discount(200, 10) == 180\n"

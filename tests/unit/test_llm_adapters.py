@@ -55,7 +55,10 @@ def test_ollama_string_arguments_are_decoded() -> None:
             200,
             content=ollama_stream(
                 {
-                    "message": {"content": "", "tool_calls": [{"function": {"name": "grep", "arguments": '{"pattern": "x"}'}}]},
+                    "message": {
+                        "content": "",
+                        "tool_calls": [{"function": {"name": "grep", "arguments": '{"pattern": "x"}'}}],
+                    },
                     "done": True,
                 }
             ),
@@ -108,8 +111,31 @@ def test_openai_compatible_accumulates_tool_call_fragments() -> None:
 
     body = (
         sse({"choices": [{"delta": {"content": "Hm"}}]})
-        + sse({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "read_", "arguments": '{"pa'}}]}}]})
-        + sse({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"name": "file", "arguments": 'th": "x.py"}'}}]}, "finish_reason": "tool_calls"}]})
+        + sse(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {"index": 0, "id": "call_1", "function": {"name": "read_", "arguments": '{"pa'}}
+                            ]
+                        }
+                    }
+                ]
+            }
+        )
+        + sse(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [{"index": 0, "function": {"name": "file", "arguments": 'th": "x.py"}'}}]
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ]
+            }
+        )
         + sse({"choices": [], "usage": {"prompt_tokens": 50, "completion_tokens": 7}})
         + "data: [DONE]\n\n"
     )
@@ -120,7 +146,9 @@ def test_openai_compatible_accumulates_tool_call_fragments() -> None:
         assert sent["messages"][1]["tool_call_id"] == "t1"
         return httpx.Response(200, content=body.encode())
 
-    client = OpenAICompatibleClient("llama", base_url="https://x/v1", api_key="k", transport=httpx.MockTransport(handler))
+    client = OpenAICompatibleClient(
+        "llama", base_url="https://x/v1", api_key="k", transport=httpx.MockTransport(handler)
+    )
     msgs = [Message(role="user", content="fix"), Message(role="tool", content="r", tool_call_id="t1", name="read_file")]
     resp = client.chat(msgs, TOOLS)
     assert resp.content == "Hm"
