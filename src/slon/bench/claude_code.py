@@ -40,11 +40,14 @@ def find_claude() -> str:
     raise FileNotFoundError("claude binary not found; set SLON_CLAUDE_BIN")
 
 
-def claude_command(binary: str, task: str, max_turns: int) -> list[str]:
-    return [
+def claude_command(binary: str, task: str, max_turns: int, model: str | None = None) -> list[str]:
+    argv = [
         binary, "-p", task, "--output-format", "json", "--permission-mode", "acceptEdits",
         "--allowedTools", ALLOWED_TOOLS, "--max-turns", str(max_turns),
     ]  # fmt: skip
+    if model:
+        argv += ["--model", model]
+    return argv
 
 
 def run_claude_case(
@@ -56,6 +59,7 @@ def run_claude_case(
     docker: bool = True,
     log: Callable[[str], None] = lambda s: None,
     binary: str | None = None,
+    model: str | None = None,
 ) -> list[RunRecord]:
     exe = binary or find_claude()
     records: list[RunRecord] = []
@@ -68,7 +72,7 @@ def run_claude_case(
             start = time.monotonic()
             env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE_PROJECT")}
             proc = subprocess.Popen(
-                claude_command(exe, case.task, max_turns),
+                claude_command(exe, case.task, max_turns, model),
                 cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                 text=True, env=env, start_new_session=True,
             )  # fmt: skip

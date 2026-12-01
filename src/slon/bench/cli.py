@@ -89,6 +89,9 @@ def cmd_run(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="slon bench run")
     p.add_argument("--split", default="dev", choices=["dev", "test"])
     p.add_argument("--agent", default="slon", choices=["slon", "claude"])
+    p.add_argument(
+        "--claude-model", default=None, help="model for --agent claude (e.g. sonnet, haiku); default: Claude Code's own"
+    )
     p.add_argument("-m", "--model", default="qwen2.5")
     p.add_argument("--provider", default="ollama", choices=["ollama", "openai"])
     p.add_argument("--prompt", default=DEFAULT_PROMPT)
@@ -112,7 +115,8 @@ def cmd_run(argv: list[str]) -> int:
         console.print(f"[red]{e}[/]")
         return 2
     docker = _use_docker(a.sandbox)
-    label = "claude-code" if a.agent == "claude" else a.model.replace("/", "_").replace(":", "-")
+    claude_label = "claude-code" + (f"-{a.claude_model}" if a.claude_model else "")
+    label = claude_label if a.agent == "claude" else a.model.replace("/", "_").replace(":", "-")
     stamp = time.strftime("%Y%m%d-%H%M")
     prompt_label = a.prompt if a.agent == "slon" else "native"
     out = Path(a.out) if a.out else Path(a.bench_dir) / "results" / f"{a.split}__{label}__{prompt_label}__{stamp}.json"
@@ -135,7 +139,7 @@ def cmd_run(argv: list[str]) -> int:
             from slon.bench.claude_code import run_claude_case
 
             records += run_claude_case(
-                c, a.runs, max_seconds=a.max_seconds, max_turns=a.max_steps, docker=docker, log=log
+                c, a.runs, max_seconds=a.max_seconds, max_turns=a.max_steps, docker=docker, log=log, model=a.claude_model
             )
         else:
             records += run_case(c, factory, config, a.runs, docker=docker, traces_dir=traces, log=log)
