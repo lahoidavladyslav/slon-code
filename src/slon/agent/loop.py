@@ -92,6 +92,10 @@ def recover_text_tool_calls(content: str, known: set[str], step: int) -> list[To
     return calls
 
 
+MAX_NUDGES = 2
+LOOKS_LIKE_CALL = re.compile(r'^\s*(?:<tool_call>|```(?:json)?\s*)?\{\s*"(?:name|function)"', re.S)
+
+
 class Agent:
     def __init__(
         self,
@@ -145,6 +149,23 @@ class Agent:
             out, ok = f"ERROR (internal, {type(e).__name__}): {e}", False
         return truncate_output(self.ctx.masker.mask(out)), ok
 
+    def nudge_for(self, content: str) -> tuple[str, str] | None:
+        """A reply without tool calls normally ends the session. Two cases from dev traces are not a real end:
+        a tool call printed as broken JSON text (llama3.2), and a fix described in prose but never applied."""
+        if LOOKS_LIKE_CALL.search(content) or any(f'"{n}"' in content for n in self.tools if n in content[:200]):
+            return (
+                "malformed_tool_call",
+                "Your last message looks like a tool call written as text, but it is not valid JSON and it was "
+                "NOT executed. Call the tool through the tool-calling interface with valid JSON arguments.",
+            )
+        if self.config.mode != "readonly" and not self.ctx.edits and "```" in content:
+            return (
+                "unapplied_fix",
+                "You described a code change but did not apply it — no file has been modified. Use edit_file to "
+                "apply the change, then run_tests to verify it. If you believe no change is needed, say so explicitly.",
+            )
+        return None
+
     # ------------------------------------------------------------------ loop
     def run(self, task: str) -> AgentResult:
         cfg = self.config
@@ -169,6 +190,7 @@ class Agent:
         n_calls = n_errors = 0
         status: Status = "step_limit"
         final = ""
+        nudges = 0
         step = 0
         for step in range(1, cfg.max_steps + 1):
             if self.clock() - start > cfg.max_seconds:
@@ -211,6 +233,12 @@ class Agent:
             )
             messages.append(Message(role="assistant", content=resp.content, tool_calls=calls))
             if not calls:
+                nudge = self.nudge_for(resp.content) if nudges < MAX_NUDGES else None
+                if nudge:
+                    nudges += 1
+                    self.trace.event("nudge", step=step, reason=nudge[0])
+                    messages.append(Message(role="user", content=nudge[1]))
+                    continue
                 status, final = "done", resp.content
                 break
             for call in calls:

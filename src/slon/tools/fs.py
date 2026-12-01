@@ -265,6 +265,12 @@ class EditFile(Tool):
 
     def run(self, args: EditFileArgs, ctx: ToolContext) -> str:
         before, after, note = self.plan(args, ctx)
+        problem = syntax_problem(args.path, before, after)
+        if problem:
+            raise ToolError(
+                f"edit NOT applied: it would make {args.path} invalid Python. {problem}\n"
+                "Fix new_string (indentation, one statement per line) and call edit_file again."
+            )
         path = ctx.jail.resolve(args.path, for_write=True)
         path.write_bytes(after.encode("utf-8"))
         rel = ctx.jail.rel(path)
@@ -277,6 +283,25 @@ class EditFile(Tool):
         ctx.edits.append(EditRecord(rel, "edit", f"line {first_changed}: -> {first_new}"))
         head = f"Edited {rel}." + (f"\n{note}" if note else "")
         return head + "\n" + truncate_output(make_diff(rel, before, after), max_lines=60)
+
+
+def syntax_problem(path: str, before: str | None, after: str) -> str | None:
+    """For .py files: if the new content does not parse (and the old one did), describe the error."""
+    if not path.endswith(".py"):
+        return None
+    try:
+        compile(after, path, "exec", dont_inherit=True)
+        return None
+    except SyntaxError as e:
+        if before is not None:
+            try:
+                compile(before, path, "exec", dont_inherit=True)
+            except SyntaxError:
+                return None  # file was already broken; do not block fixing it step by step
+        lines = after.splitlines()
+        n = e.lineno or 1
+        ctx_lines = "\n".join(f"{i:>4}| {lines[i - 1]}" for i in range(max(1, n - 2), min(len(lines), n + 2) + 1))
+        return f"SyntaxError: {e.msg} (line {n}). The resulting code would be:\n{ctx_lines}"
 
 
 def _indent_of(line: str) -> int:
@@ -363,6 +388,9 @@ class WriteFile(Tool):
 
     def run(self, args: WriteFileArgs, ctx: ToolContext) -> str:
         path, before = self.check(args, ctx)
+        problem = syntax_problem(args.path, before, args.content)
+        if problem:
+            raise ToolError(f"file NOT written: {args.path} would not be valid Python. {problem}")
         path.parent.mkdir(parents=True, exist_ok=True)
         # re-check after mkdir: a symlinked parent created meanwhile must not leak the write
         path = ctx.jail.resolve(args.path, for_write=True)

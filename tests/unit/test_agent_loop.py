@@ -3,12 +3,14 @@ from __future__ import annotations
 import itertools
 from pathlib import Path
 
+import pytest
+
 from slon.agent.loop import Agent, AgentConfig, recover_text_tool_calls
 from slon.llm.scripted import ScriptedLLM, call, say
 from slon.llm.types import LLMError, Message, Usage
 from slon.safety.approval import ScriptedApprover
 from slon.tools import default_tools
-from slon.tools.base import ToolContext
+from slon.tools.base import ToolContext, ToolError
 from slon.trace.writer import TraceWriter, load_trace
 
 
@@ -285,3 +287,41 @@ def test_messages_have_tool_call_ids(ctx: ToolContext) -> None:
     agent(llm, ctx).run("t")
     tool_msg = next(m for m in llm.requests[1] if m.role == "tool")
     assert isinstance(tool_msg, Message) and tool_msg.tool_call_id == "abc" and tool_msg.name == "list_files"
+
+
+def test_malformed_text_tool_call_gets_a_nudge(ctx: ToolContext) -> None:
+    # real llama3.2 output from dev case 001: '"parameters{' is not JSON, the session used to end here
+    broken = '{"name":"edit_file","parameters{"old_string":"x","new_string":"y","path":"pkg/price.py"}}'
+    llm = ScriptedLLM([say(broken), say("", call("list_files", "c1")), say("done")])
+    res = agent(llm, ctx).run("t")
+    assert res.status == "done" and res.tool_calls == 1
+    assert "NOT executed" in llm.requests[1][-1].content
+
+
+def test_unapplied_fix_gets_a_nudge_once_then_ends(ctx: ToolContext) -> None:
+    prose = "Change it like this:\n```python\nreturn 1\n```"
+    llm = ScriptedLLM([say(prose), say(prose), say(prose)])
+    res = agent(llm, ctx).run("t")
+    assert res.status == "done"
+    assert len(llm.requests) == 3  # two nudges max, third reply ends the session
+
+
+def test_edit_that_breaks_syntax_is_rejected(ctx: ToolContext) -> None:
+    from slon.tools.fs import EditFile
+
+    with pytest.raises(ToolError, match="edit NOT applied.*SyntaxError"):
+        EditFile()(
+            {"path": "pkg/price.py", "old_string": "return total - total * percent / 100",
+             "new_string": "if percent: return total - total * percent / 100 else: return total"},
+            ctx,
+        )
+    assert "percent / 100" in (ctx.root / "pkg" / "price.py").read_text()
+    compile((ctx.root / "pkg" / "price.py").read_text(), "p", "exec")
+
+
+def test_already_broken_file_can_be_edited(ctx: ToolContext) -> None:
+    from slon.tools.fs import EditFile
+
+    (ctx.root / "b.py").write_text("def f(:\n    return 1\n")
+    EditFile()({"path": "b.py", "old_string": "return 1", "new_string": "return 2"}, ctx)
+    assert "return 2" in (ctx.root / "b.py").read_text()
