@@ -52,6 +52,13 @@ class Grep(Tool):
             if NESTED_QUANTIFIER.search(args.pattern):
                 raise ToolError("pattern has nested quantifiers like (a+)+ which can hang; simplify it")
             lines = self._python(rx, args, ctx)
+        if not lines and re.escape(args.pattern) != args.pattern:
+            # models often pass code like `def f(a, b)` meaning it literally; parentheses become a group
+            literal = re.compile(re.escape(args.pattern), re.I if args.ignore_case else 0)
+            lit_args = args.model_copy(update={"pattern": re.escape(args.pattern)})
+            lines = self._rg(lit_args, ctx) if self.rg else self._python(literal, lit_args, ctx)
+            if lines:
+                lines.insert(0, f"(no regex matches; these are LITERAL matches of {args.pattern!r})")
         if not lines:
             return f"no matches for {args.pattern!r} in {args.path}"
         total = len(lines)

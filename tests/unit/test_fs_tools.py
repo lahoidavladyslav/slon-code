@@ -156,3 +156,10 @@ def test_truncate_output_marker() -> None:
     text = "\n".join(str(i) for i in range(600))
     out = truncate_output(text, max_lines=260)
     assert out.endswith("…340 more lines not shown, narrow the request")
+
+
+def test_grep_falls_back_to_literal_match(ctx: ToolContext) -> None:
+    # seen in a real qwen2.5 trace: the model grepped code with parentheses and concluded the function did not exist
+    out = Grep(use_rg=False)({"pattern": "def discount(total, percent)"}, ctx)
+    assert "LITERAL matches" in out
+    assert "pkg/price.py:1: def discount(total, percent):" in out
