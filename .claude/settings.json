@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./bench/test/**)",
+      "Edit(./bench/test/**)",
+      "Write(./bench/test/**)",
+      "Edit(./bench/*/*/hidden_tests/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Edit|MultiEdit|Write|Glob|Grep|NotebookEdit",
+        "hooks": [
+          {"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_bench.py\""}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|MultiEdit|Write",
+        "hooks": [
+          {"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/lint_py.py\""}
+        ]
+      }
+    ]
+  }
+}
